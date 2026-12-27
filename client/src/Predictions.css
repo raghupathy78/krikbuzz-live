@@ -1,0 +1,156 @@
+
+.prediction-panel {
+  margin-top: 24px;
+  padding: 28px;
+  background: #101710;
+  border: 1px solid #29352a;
+  border-radius: 16px;
+  color: #f4f7f1;
+}
+
+.prediction-heading,
+.leaderboard-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.prediction-eyebrow {
+  color: #a4f044;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.prediction-heading h2 {
+  margin: 10px 0;
+}
+
+.prediction-heading p {
+  color: #929b91;
+  font-size: 14px;
+}
+
+.prediction-over {
+  color: #a4f044;
+  font-weight: 800;
+  background: #1b2918;
+  padding: 12px 16px;
+  border-radius: 10px;
+}
+
+.prediction-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 25px 0;
+}
+
+.prediction-option {
+  padding: 20px 10px;
+  border: 1px solid #354035;
+  border-radius: 12px;
+  background: #0a100b;
+  color: white;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: 0.2s;
+}
+
+.prediction-option strong {
+  font-size: 24px;
+}
+
+.prediction-option span {
+  color: #929b91;
+  font-size: 12px;
+}
+
+.prediction-option:hover,
+.prediction-option.selected {
+  border-color: #a4f044;
+  background: #1a2917;
+}
+
+.prediction-option.selected strong {
+  color: #a4f044;
+}
+
+.prediction-submit {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 10px;
+  background: #a4f044;
+  color: #101710;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.prediction-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.prediction-message {
+  color: #a4f044;
+  font-size: 13px;
+  margin-top: 14px;
+}
+
+.leaderboard {
+  margin-top: 32px;
+  border-top: 1px solid #29352a;
+  padding-top: 22px;
+}
+
+.leaderboard-heading h3 {
+  margin: 0;
+}
+
+.leaderboard-heading span {
+  color: #a4f044;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 4px;
+  border-bottom: 1px solid #263027;
+}
+
+.leaderboard-rank {
+  color: #a4f044;
+  font-weight: 800;
+  min-width: 32px;
+}
+
+.leaderboard-points {
+  margin-left: auto;
+  color: #a4f044;
+  font-weight: 700;
+}
+
+.prediction-empty {
+  color: #929b91;
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .prediction-panel {
+    padding: 18px;
+  }
+
+  .prediction-options {
+    gap: 8px;
+  }
+
+  .prediction-option strong {
+    font-size: 19px;
+  }
+}
