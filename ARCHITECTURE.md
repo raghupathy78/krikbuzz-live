@@ -203,3 +203,49 @@ Scoring:
 ## 13. Conclusion
 
 Krikbuzz Live combines real-time event processing, persistent cricket match data, AI-powered interaction and fan engagement in a modular full-stack architecture.
+
+## 14. Data Model and Relationships
+
+The application uses Supabase PostgreSQL with the following logical relationships:
+
+- **Users → Predictions:** One user can submit multiple predictions.
+- **Users → Chat Messages:** One user can send multiple chat messages.
+- **Matches → Balls:** One match contains multiple sequenced ball events.
+- **Matches → Predictions:** One match contains predictions from multiple users.
+- **Matches → Chat Messages:** One match contains multiple fan messages.
+
+Primary data entities:
+
+| Table | Purpose |
+|---|---|
+| users | User accounts and roles |
+| matches | Match information and current innings |
+| balls | Sequenced delivery events and commentary |
+| predictions | User predictions and scoring |
+| chat_messages | Fan messages |
+
+## 15. Architecture Trade-offs
+
+| Decision | Benefit | Trade-off |
+|---|---|---|
+| PostgreSQL persistence | Reliable stored match history | Database queries add latency |
+| WebSockets | Low-latency live updates | Requires connection and reconnection management |
+| React frontend | Reusable UI components | Client-side state must remain synchronized |
+| Groq AI integration | AI-powered commentary and moderation | API quotas and availability affect AI features |
+| Single backend simulator | Simple deployment and operation | Not designed for multi-instance simulation |
+| Sequence-based replay | Recovers missed events | Requires correct sequence management |
+
+## 16. AI Usage
+
+Groq AI is integrated for:
+- Ball-by-ball commentary generation.
+- Match-data-grounded question answering.
+- Fan chat moderation.
+
+AI requests are handled separately from the main ball delivery flow. AI availability depends on provider quota and service availability.
+
+## 17. Known Limitations
+
+- The cricket simulator generates demonstration data, not verified live cricket scores.
+- AI features depend on Groq API availability and usage limits.
+- The current deployment is a demonstration setup, not a horizontally scaled production architecture.
