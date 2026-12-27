@@ -11,8 +11,12 @@ const RECONNECT_DELAY = 2000;
 
 function App() {
   const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem("krikbuzz_user");
-    return savedUser ? JSON.parse(savedUser) : null;
+    try {
+      const savedUser = localStorage.getItem("krikbuzz_user");
+      return savedUser ? JSON.parse(savedUser) : null;
+    } catch {
+      return null;
+    }
   });
 
   const [token, setToken] = useState(
@@ -28,9 +32,7 @@ function App() {
 
   const lastSeqRef = useRef(0);
 
-  // =====================================
   // LOGIN
-  // =====================================
   const handleLogin = (loggedInUser, loggedInToken) => {
     localStorage.setItem("krikbuzz_user", JSON.stringify(loggedInUser));
     localStorage.setItem("krikbuzz_token", loggedInToken);
@@ -39,9 +41,7 @@ function App() {
     setToken(loggedInToken);
   };
 
-  // =====================================
   // LOGOUT
-  // =====================================
   const handleLogout = () => {
     localStorage.removeItem("krikbuzz_token");
     localStorage.removeItem("krikbuzz_user");
@@ -50,9 +50,7 @@ function App() {
     setUser(null);
   };
 
-  // =====================================
-  // WEBSOCKET CONNECTION
-  // =====================================
+  // WEBSOCKET
   const connectWebSocket = useCallback((matchId, cancelledRef) => {
     if (cancelledRef.current) return null;
 
@@ -69,11 +67,7 @@ function App() {
       }
 
       setConnected(true);
-
-      console.log(
-        "WebSocket connected. Resuming from sequence:",
-        lastSeqRef.current
-      );
+      console.log("WebSocket connected:", lastSeqRef.current);
     };
 
     socket.onmessage = (event) => {
@@ -86,11 +80,7 @@ function App() {
           if (!Number.isSafeInteger(seq) || seq < 1) return;
 
           setBalls((previous) => {
-            if (
-              previous.some(
-                (ball) => Number(ball.seq) === seq
-              )
-            ) {
+            if (previous.some((ball) => Number(ball.seq) === seq)) {
               return previous;
             }
 
@@ -98,10 +88,7 @@ function App() {
               (a, b) => Number(a.seq) - Number(b.seq)
             );
 
-            lastSeqRef.current = Math.max(
-              lastSeqRef.current,
-              seq
-            );
+            lastSeqRef.current = Math.max(lastSeqRef.current, seq);
 
             return updated;
           });
@@ -131,21 +118,18 @@ function App() {
     return socket;
   }, []);
 
-  // =====================================
-  // LOAD MATCH AND START LIVE CONNECTION
-  // =====================================
+  // LOAD MATCH AND RECONNECT
   useEffect(() => {
     let socket = null;
     let reconnectTimer = null;
     let cancelled = false;
+    let selectedMatchId = null;
 
     const cancelledRef = {
       get current() {
         return cancelled;
       },
     };
-
-    let selectedMatchId = null;
 
     const scheduleReconnect = () => {
       if (cancelled || !selectedMatchId) return;
@@ -155,15 +139,12 @@ function App() {
       reconnectTimer = setTimeout(() => {
         if (cancelled) return;
 
-        console.log(
-          "Reconnecting WebSocket from sequence:",
-          lastSeqRef.current
-        );
-
-        socket = connectWebSocket(
-          selectedMatchId,
-          cancelledRef
-        );
+        socket = connectWebSocket(selectedMatchId, cancelledRef);
+        if (socket) {
+          socket.addEventListener("close", scheduleReconnect, {
+            once: true,
+          });
+        }
       }, RECONNECT_DELAY);
     };
 
@@ -180,15 +161,14 @@ function App() {
         if (cancelled) return;
 
         const selectedMatch =
-          matchData.matches.find((item) => item.id === "demo") ||
-          matchData.matches[0];
+          matchData.matches?.find((item) => item.id === "demo") ||
+          matchData.matches?.[0];
 
         if (!selectedMatch) {
           throw new Error("No match available");
         }
 
         selectedMatchId = selectedMatch.id;
-
         setMatch(selectedMatch);
 
         const ballResponse = await fetch(
@@ -208,45 +188,24 @@ function App() {
         setBalls(history);
 
         lastSeqRef.current = history.reduce(
-          (max, ball) =>
-            Math.max(max, Number(ball.seq) || 0),
+          (max, ball) => Math.max(max, Number(ball.seq) || 0),
           0
         );
 
-        socket = connectWebSocket(
-          selectedMatch.id,
-          cancelledRef
-        );
+        socket = connectWebSocket(selectedMatch.id, cancelledRef);
 
-        const monitorSocket = () => {
-          if (cancelled || !socket) return;
-
-          if (
-            socket.readyState === WebSocket.CLOSED ||
-            socket.readyState === WebSocket.CLOSING
-          ) {
-            scheduleReconnect();
-            return;
-          }
-
-          socket.addEventListener(
-            "close",
-            scheduleReconnect,
-            { once: true }
-          );
-        };
-
-        monitorSocket();
-
+        if (socket) {
+          socket.addEventListener("close", scheduleReconnect, {
+            once: true,
+          });
+        }
       } catch (err) {
         if (!cancelled) {
           console.error("Match loading error:", err);
           setError(err.message);
         }
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     };
 
@@ -254,18 +213,13 @@ function App() {
 
     return () => {
       cancelled = true;
-
       clearTimeout(reconnectTimer);
 
-      if (socket) {
-        socket.close();
-      }
+      if (socket) socket.close();
     };
   }, [connectWebSocket]);
 
-  // =====================================
-  // CURRENT INNINGS SCOREBOARD
-  // =====================================
+  // CURRENT INNINGS
   const currentInnings = Number(match?.current_innings || 1);
 
   const currentInningsBalls = balls.filter(
@@ -289,14 +243,12 @@ function App() {
 
   const runRate =
     legalBalls > 0
-      ? ((totalRuns / (legalBalls / 6)).toFixed(2))
+      ? (totalRuns / (legalBalls / 6)).toFixed(2)
       : "0.00";
 
   const recentBalls = currentInningsBalls.slice(-12).reverse();
 
-  // =====================================
-  // LATEST AI COMMENTARY FOR THIS INNINGS
-  // =====================================
+  // LATEST COMMENTARY
   const latestCommentary = [...currentInningsBalls]
     .reverse()
     .map((ball) => ({
@@ -305,43 +257,29 @@ function App() {
     }))
     .find((item) => item.text);
 
-  // =====================================
-  // AUTHENTICATION SCREEN
-  // =====================================
+  // AUTH
   if (!token || !user) {
     return <Auth onLogin={handleLogin} />;
   }
 
   if (loading) {
-    return (
-      <main className="loading">
-        Loading Krikbuzz Live...
-      </main>
-    );
+    return <main className="loading">Loading Krikbuzz Live...</main>;
   }
 
   if (error) {
     return (
       <main className="loading error">
         {error}
-        <button onClick={() => window.location.reload()}>
-          Retry
-        </button>
+        <button onClick={() => window.location.reload()}>Retry</button>
       </main>
     );
   }
 
   if (!match) {
-    return (
-      <main className="loading">
-        No match available.
-      </main>
-    );
+    return <main className="loading">No match available.</main>;
   }
 
-  // =====================================
-  // MAIN DASHBOARD
-  // =====================================
+  // DASHBOARD
   return (
     <div className="app">
       <header className="navbar">
@@ -353,33 +291,21 @@ function App() {
         <div className="navbar-right">
           <div className="live-status">
             <span className="live-dot" />
-
-            {connected
-              ? "CONNECTED"
-              : "RECONNECTING"}
+            {connected ? "CONNECTED" : "RECONNECTING"}
           </div>
 
-          <span className="user-name">
-            Hi, {user.name}
-          </span>
+          <span className="user-name">Hi, {user.name}</span>
 
-          <button
-            className="logout-btn"
-            onClick={handleLogout}
-          >
+          <button className="logout-btn" onClick={handleLogout}>
             Logout
           </button>
         </div>
       </header>
 
       <main className="dashboard">
-
-        {/* WELCOME */}
         <section className="welcome">
           <div>
-            <p className="eyebrow">
-              CRICKET MATCH CENTRE
-            </p>
+            <p className="eyebrow">CRICKET MATCH CENTRE</p>
 
             <h1>
               Live Cricket. <span>Real Excitement.</span>
@@ -399,9 +325,7 @@ function App() {
         <section className="score-card">
           <div className="match-heading">
             <span>INTERNATIONAL CRICKET</span>
-            <span>
-              INNINGS {match.current_innings || 1}
-            </span>
+            <span>INNINGS {currentInnings}</span>
           </div>
 
           <div className="teams">
@@ -425,14 +349,12 @@ function App() {
           </div>
 
           <div className="score-footer">
-            <span>
-              STATUS: {match.status?.toUpperCase()}
-            </span>
+            <span>STATUS: {match.status?.toUpperCase()}</span>
             <span>DEMO LIVE MATCH</span>
           </div>
         </section>
 
-        {/* MATCH STATISTICS */}
+        {/* STATISTICS */}
         <section className="stats-grid">
           <div className="stat-card">
             <span>TOTAL RUNS</span>
@@ -455,7 +377,7 @@ function App() {
           </div>
         </section>
 
-        {/* BALL FEED AND AI COMMENTARY */}
+        {/* BALL FEED AND COMMENTARY */}
         <section className="content-grid">
           <div className="panel">
             <div className="panel-heading">
@@ -465,18 +387,11 @@ function App() {
 
             <div className="ball-list">
               {recentBalls.length === 0 ? (
-                <p className="empty">
-                  Waiting for the first delivery...
-                </p>
+                <p className="empty">Waiting for the first delivery...</p>
               ) : (
                 recentBalls.map((ball) => (
-                  <div
-                    className="ball-row"
-                    key={ball.seq}
-                  >
-                    <span className="ball-number">
-                      #{ball.seq}
-                    </span>
+                  <div className="ball-row" key={ball.seq}>
+                    <span className="ball-number">#{ball.seq}</span>
 
                     <span
                       className={`ball-value ${
@@ -505,11 +420,12 @@ function App() {
             </div>
           </div>
 
+          {/* AI COMMENTARY */}
           <div className="panel ai-panel">
             <div className="panel-heading">
               <h2>AI Commentary</h2>
               <span className="ai-label">
-                ✦ GROQ AI
+                {latestCommentary ? "LIVE COMMENTARY" : "AI STATUS"}
               </span>
             </div>
 
@@ -517,48 +433,41 @@ function App() {
               <>
                 <div className="ai-symbol">✦</div>
 
-                <p className="commentary">
-                  {latestCommentary.text}
-                </p>
+                <p className="commentary">{latestCommentary.text}</p>
 
                 <span className="commentary-seq">
                   BALL #{latestCommentary.seq}
                 </span>
               </>
             ) : (
-              <p className="empty">
-                AI commentary is loading...
-              </p>
+              <div className="empty">
+                <p>✦ AI Commentary temporarily unavailable</p>
+                <small>
+                  Live scoreboard and ball updates are active.
+                  Commentary will resume when the AI service is available.
+                </small>
+              </div>
             )}
           </div>
         </section>
 
         {/* ASK THE MATCH */}
-        <AskMatch
-          token={token}
-          matchId={match.id}
-        />
+        <AskMatch token={token} matchId={match.id} />
 
         {/* FAN CHAT */}
-        <Chat
-        token={token}
-        matchId={match?.id || "demo"}
-        user={user}
-        />
+        <Chat token={token} matchId={match.id} user={user} />
 
-        {/* FAN PREDICTIONS */}
+        {/* PREDICTIONS */}
         <Predictions
           token={token}
           matchId={match.id}
-          innings={match.current_innings || 1}
+          innings={currentInnings}
           status={match.status || "upcoming"}
         />
 
-        {/* FOOTER */}
         <footer className="footer">
           KRIKBUZZ LIVE · REAL-TIME CRICKET EXPERIENCE
         </footer>
-
       </main>
     </div>
   );

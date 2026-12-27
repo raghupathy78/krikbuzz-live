@@ -13,7 +13,6 @@ const COMMENTARY_INTERVAL = 10000;
 const MAX_OVERS = 20;
 const MAX_WICKETS = 10;
 const MAX_COMMENTARY_QUEUE = 10;
-const MAX_INNINGS = 1000;
 
 let sequence = 0;
 let currentInnings = 1;
@@ -140,10 +139,6 @@ const processCommentaryQueue = async () => {
 
 const startNextInnings = async () => {
   currentInnings++;
-
-  if (currentInnings > MAX_INNINGS) {
-    currentInnings = 1;
-  }
 
   currentOver = 0;
   legalBalls = 0;
@@ -287,10 +282,7 @@ const simulateBall = async () => {
       currentOver >= MAX_OVERS ||
       wickets >= MAX_WICKETS
     ) {
-      console.log(
-        `Innings ${currentInnings} completed.`
-      );
-
+      console.log(`Innings ${currentInnings} completed.`);
       await startNextInnings();
     }
 
