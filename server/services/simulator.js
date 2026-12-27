@@ -8,13 +8,15 @@ const { scoreOver } = require("./prediction.service");
 const { generateBallCommentary } = require("./ai.service");
 
 const MATCH_ID = "demo";
-const INNINGS = 1;
 const BALL_INTERVAL = 3000;
 const COMMENTARY_INTERVAL = 10000;
-const MAX_WICKETS = 9;
+const MAX_OVERS = 20;
+const MAX_WICKETS = 10;
 const MAX_COMMENTARY_QUEUE = 10;
+const MAX_INNINGS = 1000;
 
 let sequence = 0;
+let currentInnings = 1;
 let currentOver = 0;
 let legalBalls = 0;
 let wickets = 0;
@@ -57,8 +59,8 @@ const sleep = (ms) =>
 const queueCommentary = (ball) => {
   if (commentaryPaused) return;
 
-  // Prevent an unlimited backlog if AI is slower than the simulator.
   if (commentaryQueue.length >= MAX_COMMENTARY_QUEUE) {
+    console.warn("Commentary queue full. Oldest item dropped.");
     commentaryQueue.shift();
   }
 
@@ -80,10 +82,7 @@ const processCommentaryQueue = async () => {
         COMMENTARY_INTERVAL - (Date.now() - lastCommentaryRequestAt)
       );
 
-      if (waitTime > 0) {
-        await sleep(waitTime);
-      }
-
+      if (waitTime > 0) await sleep(waitTime);
       if (commentaryPaused) break;
 
       lastCommentaryRequestAt = Date.now();
@@ -113,7 +112,6 @@ const processCommentaryQueue = async () => {
           message
         );
 
-        // Do not retry when Groq has exhausted its quota.
         if (
           message.includes("Rate limit") ||
           message.includes("rate_limit") ||
@@ -123,9 +121,7 @@ const processCommentaryQueue = async () => {
           commentaryPaused = true;
           commentaryQueue.length = 0;
 
-          console.log(
-            "AI commentary paused because the Groq quota is exhausted."
-          );
+          console.log("AI commentary paused: API quota exhausted.");
         }
       }
     }
@@ -139,11 +135,40 @@ const processCommentaryQueue = async () => {
 };
 
 // -------------------------------------
+// START NEXT INNINGS
+// -------------------------------------
+
+const startNextInnings = async () => {
+  currentInnings++;
+
+  if (currentInnings > MAX_INNINGS) {
+    currentInnings = 1;
+  }
+
+  currentOver = 0;
+  legalBalls = 0;
+  wickets = 0;
+
+  await pool.query(
+    `UPDATE matches
+     SET current_innings = $1,
+         status = 'live'
+     WHERE id = $2`,
+    [currentInnings, MATCH_ID]
+  );
+
+  console.log("--------------------------------");
+  console.log(`Starting innings ${currentInnings}`);
+  console.log("New innings score: 0/0");
+  console.log("--------------------------------");
+};
+
+// -------------------------------------
 // SIMULATE ONE DELIVERY
 // -------------------------------------
 
 const simulateBall = async () => {
-  if (ballInProgress) return;
+  if (ballInProgress || !simulatorStarted) return;
 
   ballInProgress = true;
 
@@ -165,17 +190,18 @@ const simulateBall = async () => {
       extras = 1;
       runs = Math.random() < 0.3 ? 4 : 0;
       isLegal = false;
-    } else if (outcome < 0.11 && wickets < MAX_WICKETS) {
+    } else if (
+      outcome < 0.11 &&
+      wickets < MAX_WICKETS
+    ) {
       // Wicket
       isWicket = true;
       wicketType = "bowled";
     } else {
       // Normal delivery
-      const options = [0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6];
-      runs = randomItem(options);
+      runs = randomItem([0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6]);
     }
 
-    const totalRuns = runs + extras;
     const ballNumber = legalBalls + 1;
 
     const result = await pool.query(
@@ -199,14 +225,14 @@ const simulateBall = async () => {
       [
         MATCH_ID,
         sequence + 1,
-        INNINGS,
+        currentInnings,
         currentOver,
         ballNumber,
         randomItem(batters),
         randomItem(bowlers),
         runs,
         extras,
-        totalRuns,
+        runs + extras,
         isLegal,
         isWicket,
         wicketType,
@@ -215,44 +241,37 @@ const simulateBall = async () => {
 
     const ball = result.rows[0];
 
+    // Increment only after successful database insertion.
     sequence++;
 
     if (isLegal) legalBalls++;
     if (isWicket) wickets++;
 
-    // Keep the match on one simulated innings.
-    await pool.query(
-      `UPDATE matches
-       SET current_innings = $1,
-           status = 'live'
-       WHERE id = $2`,
-      [INNINGS, MATCH_ID]
-    );
-
-    // Broadcast immediately. Never wait for AI.
+    // Broadcast immediately without waiting for AI.
     broadcastBall(MATCH_ID, ball);
 
-    // AI commentary runs separately.
     queueCommentary(ball);
 
     console.log(
-      `Innings 1 | Over ${currentOver}.${legalBalls} | ` +
-      `${totalRuns} runs | ${wickets} wickets | Seq ${sequence}`
+      `Innings ${currentInnings} | ` +
+      `Over ${currentOver}.${legalBalls} | ` +
+      `${runs + extras} runs | ` +
+      `${wickets} wickets | Seq ${sequence}`
     );
 
-    // Score predictions after six legal deliveries.
+    // Score predictions after a completed over.
     if (legalBalls === 6) {
       const completedOver = currentOver;
 
       try {
         const scoring = await scoreOver(
           MATCH_ID,
-          INNINGS,
+          currentInnings,
           completedOver
         );
 
         console.log(
-          `Over ${completedOver} prediction scoring:`,
+          `Over ${completedOver} scoring:`,
           scoring
         );
       } catch (error) {
@@ -263,10 +282,22 @@ const simulateBall = async () => {
       legalBalls = 0;
     }
 
-    // Continuous demo: do not start another innings or stop at 20 overs.
+    // End innings at 20 overs or 10 wickets.
+    if (
+      currentOver >= MAX_OVERS ||
+      wickets >= MAX_WICKETS
+    ) {
+      console.log(
+        `Innings ${currentInnings} completed.`
+      );
+
+      await startNextInnings();
+    }
+
     return ball;
   } catch (error) {
     console.error("Simulator error:", error.message);
+    return null;
   } finally {
     ballInProgress = false;
   }
@@ -281,7 +312,7 @@ const startSimulator = async () => {
 
   try {
     const matchResult = await pool.query(
-      `SELECT id
+      `SELECT id, current_innings
        FROM matches
        WHERE id = $1`,
       [MATCH_ID]
@@ -291,7 +322,7 @@ const startSimulator = async () => {
       throw new Error("Demo match does not exist");
     }
 
-    // Recover the global sequence.
+    // Recover global sequence across every innings.
     const sequenceResult = await pool.query(
       `SELECT COALESCE(MAX(seq), 0) AS sequence
        FROM balls
@@ -301,48 +332,77 @@ const startSimulator = async () => {
 
     sequence = Number(sequenceResult.rows[0].sequence);
 
-    // Recover the current single-innings statistics.
+    // Recover the current innings.
+    currentInnings = Number(
+      matchResult.rows[0].current_innings || 1
+    );
+
     const inningsResult = await pool.query(
       `SELECT
          COUNT(*) FILTER (WHERE is_legal = TRUE) AS legal_balls,
          COUNT(*) FILTER (WHERE is_wicket = TRUE) AS wickets
        FROM balls
        WHERE match_id = $1 AND innings = $2`,
-      [MATCH_ID, INNINGS]
+      [MATCH_ID, currentInnings]
     );
 
     const totalLegalBalls = Number(
       inningsResult.rows[0].legal_balls
     );
 
-    wickets = Math.min(
-      Number(inningsResult.rows[0].wickets),
-      MAX_WICKETS
+    wickets = Number(
+      inningsResult.rows[0].wickets
     );
 
     currentOver = Math.floor(totalLegalBalls / 6);
     legalBalls = totalLegalBalls % 6;
 
-    // Force the demo match back to the intended innings.
-    await pool.query(
-      `UPDATE matches
-       SET current_innings = $1,
-           status = 'live'
-       WHERE id = $2`,
-      [INNINGS, MATCH_ID]
+    // Recover pending AI commentary.
+    const missingCommentary = await pool.query(
+      `SELECT *
+       FROM balls
+       WHERE match_id = $1
+         AND commentary IS NULL
+       ORDER BY seq ASC
+       LIMIT $2`,
+      [MATCH_ID, MAX_COMMENTARY_QUEUE]
     );
+
+    for (const ball of missingCommentary.rows) {
+      queueCommentary(ball);
+    }
+
+    console.log(
+      `Recovered ${missingCommentary.rows.length} pending commentary items.`
+    );
+
+    // If the previous process stopped at the end of an innings,
+    // start the next one before generating another ball.
+    if (
+      currentOver >= MAX_OVERS ||
+      wickets >= MAX_WICKETS
+    ) {
+      await startNextInnings();
+    } else {
+      await pool.query(
+        `UPDATE matches
+         SET status = 'live'
+         WHERE id = $1`,
+        [MATCH_ID]
+      );
+    }
 
     simulatorStarted = true;
 
     console.log("--------------------------------");
-    console.log("Krikbuzz continuous demo started");
-    console.log(`Sequence: ${sequence}`);
-    console.log(`Innings: ${INNINGS}`);
-    console.log(`Over: ${currentOver}.${legalBalls}`);
-    console.log("Ball interval: 3 seconds");
+    console.log("Krikbuzz T20 simulator started");
+    console.log(`Global sequence: ${sequence}`);
+    console.log(`Current innings: ${currentInnings}`);
+    console.log(`Current over: ${currentOver}.${legalBalls}`);
+    console.log(`Wickets: ${wickets}`);
+    console.log(`Ball interval: ${BALL_INTERVAL}ms`);
     console.log("--------------------------------");
 
-    // Run one delivery at a time, avoiding overlapping database writes.
     const runNextBall = async () => {
       if (!simulatorStarted) return;
 
@@ -361,7 +421,11 @@ const startSimulator = async () => {
       BALL_INTERVAL
     );
   } catch (error) {
-    console.error("Simulator startup error:", error.message);
+    console.error(
+      "Simulator startup error:",
+      error.message
+    );
+
     simulatorStarted = false;
   }
 };
