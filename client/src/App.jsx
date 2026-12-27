@@ -105,21 +105,6 @@ function App() {
 
             return updated;
           });
-
-          // Keep the selected innings in sync with incoming deliveries.
-          if (Number(data.innings) > 0) {
-            setMatch((previous) => {
-              if (!previous) return previous;
-
-              return {
-                ...previous,
-                current_innings: Math.max(
-                  Number(previous.current_innings || 1),
-                  Number(data.innings)
-                ),
-              };
-            });
-          }
         }
 
         if (data.type === "commentary") {
@@ -222,19 +207,6 @@ function App() {
 
         setBalls(history);
 
-        const latestInnings = history.reduce(
-          (max, ball) => Math.max(max, Number(ball.innings) || 1),
-          Number(selectedMatch.current_innings || 1)
-        );
-
-        if (latestInnings !== Number(selectedMatch.current_innings || 1)) {
-          setMatch((previous) =>
-            previous
-              ? { ...previous, current_innings: latestInnings }
-              : previous
-          );
-        }
-
         lastSeqRef.current = history.reduce(
           (max, ball) =>
             Math.max(max, Number(ball.seq) || 0),
@@ -292,16 +264,9 @@ function App() {
   }, [connectWebSocket]);
 
   // =====================================
-  // SCOREBOARD CALCULATIONS
+  // CURRENT INNINGS SCOREBOARD
   // =====================================
-  // Use the latest innings present in the match record or ball feed.
-  const currentInnings = Math.max(
-    Number(match?.current_innings || 1),
-    balls.reduce(
-      (max, ball) => Math.max(max, Number(ball.innings) || 1),
-      1
-    )
-  );
+  const currentInnings = Number(match?.current_innings || 1);
 
   const currentInningsBalls = balls.filter(
     (ball) => Number(ball.innings) === currentInnings
@@ -313,24 +278,24 @@ function App() {
   );
 
   const wickets = currentInningsBalls.filter(
-    (ball) => ball.is_wicket === true
+    (ball) => ball.is_wicket === true || ball.is_wicket === "true"
   ).length;
 
   const legalBalls = currentInningsBalls.filter(
-    (ball) => ball.is_legal === true
+    (ball) => ball.is_legal === true || ball.is_legal === "true"
   ).length;
 
   const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 
   const runRate =
     legalBalls > 0
-      ? ((totalRuns / legalBalls) * 6).toFixed(2)
+      ? ((totalRuns / (legalBalls / 6)).toFixed(2))
       : "0.00";
 
   const recentBalls = currentInningsBalls.slice(-12).reverse();
 
   // =====================================
-  // LATEST AI COMMENTARY
+  // LATEST AI COMMENTARY FOR THIS INNINGS
   // =====================================
   const latestCommentary = [...currentInningsBalls]
     .reverse()
@@ -435,7 +400,7 @@ function App() {
           <div className="match-heading">
             <span>INTERNATIONAL CRICKET</span>
             <span>
-              INNINGS {currentInnings}
+              INNINGS {match.current_innings || 1}
             </span>
           </div>
 
@@ -585,7 +550,7 @@ function App() {
         <Predictions
           token={token}
           matchId={match.id}
-          innings={currentInnings}
+          innings={match.current_innings || 1}
           status={match.status || "upcoming"}
         />
 
